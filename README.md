@@ -31,6 +31,18 @@ Non è un prodotto di discovery o qualificazione fornitori: è lo strato di dati
 | **Coda di revisione** | I merge a bassa confidenza in attesa di un umano, con accetta / rifiuta / modifica e audit trail |
 | **Ingestion live** | Carichi un CSV e guardi la pipeline lavorare in tempo reale via SSE: i duplicati che collassano, i conflitti che si risolvono |
 
+**Dashboard** — 497 record ingeriti, 364 golden record, 27% di duplicati collassati:
+
+![Dashboard fornitori](docs/screenshots/dashboard.png)
+
+**Coda di revisione** — conflitti ambigui con il ragionamento dell'agente e le fonti a confronto:
+
+![Coda di revisione](docs/screenshots/review-queue.png)
+
+**Ingestion live** — feed SSE connesso, pronto a mostrare la pipeline lavorare in tempo reale:
+
+![Ingestion live](docs/screenshots/ingestion-live.png)
+
 ## Architettura
 
 ```mermaid
@@ -109,15 +121,6 @@ node seed/seed.mjs
 Poi apri `http://localhost:5173`: la dashboard si popola man mano che la coda drena gli eventi, la pagina "Ingestion live" permette di caricare `seed/fixtures/demo-upload.csv` e vedere la pipeline lavorare in tempo reale via SSE.
 
 Per girare il backend fuori da Docker durante lo sviluppo: `cd backend && npm run start:dev` (richiede comunque Postgres e LocalStack in piedi, es. `docker compose up -d postgres localstack`).
-
-<details>
-<summary><strong>Verificato end-to-end</strong> (numeri reali da un run completo)</summary>
-
-<br>
-
-497 record ingeriti attraverso le 3 fonti → 364 golden record consolidati, 27% di duplicati collassati, conflitti ambigui finiti correttamente in coda di revisione con il ragionamento dell'agente visibile. Pipeline testata dal vivo, non solo a compile-time.
-
-</details>
 
 ## Cosa farei al secondo giro
 
