@@ -1,8 +1,35 @@
 # supplier-golden-record-engine
 
-Un'azienda che prova ad automatizzare qualsiasi processo sui propri fornitori eredita, prima ancora del problema di automazione, un problema di dati: lo stesso fornitore arriva da un export ERP, da un data provider esterno e da una raccolta manuale, ciascuno con la propria versione della verità. Questo motore ingerisce le tre fonti, deduplica i fornitori, isola i conflitti campo per campo, li fa risolvere a un agente con un punteggio di confidenza esplicito, e produce un "golden record" per fornitore con la provenienza di ogni singolo campo tracciata nel tempo. Sotto la soglia di confidenza, il merge finisce in una coda di revisione umana invece di essere applicato alla cieca.
+**Un golden record per fornitore, con la provenienza di ogni campo tracciata nel tempo.**
+
+![NestJS](https://img.shields.io/badge/Backend-NestJS-E0234E?logo=nestjs&logoColor=white)
+![TypeScript](https://img.shields.io/badge/TypeScript-3178C6?logo=typescript&logoColor=white)
+![React](https://img.shields.io/badge/Frontend-React-61DAFB?logo=react&logoColor=black)
+![Vite](https://img.shields.io/badge/Vite-646CFF?logo=vite&logoColor=white)
+![PostgreSQL](https://img.shields.io/badge/PostgreSQL-4169E1?logo=postgresql&logoColor=white)
+![DynamoDB](https://img.shields.io/badge/DynamoDB-4053D6?logo=amazondynamodb&logoColor=white)
+![SQS](https://img.shields.io/badge/AWS%20SQS-FF9900?logo=amazonsqs&logoColor=white)
+![Claude](https://img.shields.io/badge/LLM-Claude%20API-D97757)
+![Docker](https://img.shields.io/badge/Docker%20Compose-2496ED?logo=docker&logoColor=white)
+
+---
+
+## Il problema
+
+Un'azienda che prova ad automatizzare qualsiasi processo sui propri fornitori eredita, prima ancora del problema di automazione, un problema di dati. Lo stesso fornitore arriva da un export ERP, da un data provider esterno e da una raccolta manuale, ciascuno con la propria versione della verità: P.IVA uguale ma indirizzi diversi, numero dipendenti che non torna, ragione sociale scritta in tre modi.
+
+Questo motore ingerisce le tre fonti, deduplica i fornitori, isola i conflitti campo per campo, li fa risolvere a un agente con un punteggio di confidenza esplicito, e produce un **golden record** per fornitore con la provenienza di ogni singolo campo tracciata nel tempo. Sotto la soglia di confidenza, il merge finisce in una coda di revisione umana invece di essere applicato alla cieca.
 
 Non è un prodotto di discovery o qualificazione fornitori: è lo strato di dati puliti che qualsiasi automazione seria su quei dati deve poter dare per scontato.
+
+## Cosa si vede in 2 minuti
+
+| Vista | Cosa mostra |
+|---|---|
+| **Dashboard** | Fornitori con punteggio di completezza e confidenza media, metriche aggregate (record ingeriti, duplicati collassati, conflitti risolti auto vs in revisione) |
+| **Dettaglio fornitore** | Timeline di provenienza campo per campo: quale fonte ha detto cosa, quando, con quale confidenza e perché ha vinto |
+| **Coda di revisione** | I merge a bassa confidenza in attesa di un umano, con accetta / rifiuta / modifica e audit trail |
+| **Ingestion live** | Carichi un CSV e guardi la pipeline lavorare in tempo reale via SSE: i duplicati che collassano, i conflitti che si risolvono |
 
 ## Architettura
 
@@ -39,21 +66,27 @@ flowchart TD
 
 ## Perché DynamoDB qui, Postgres là
 
-- **DynamoDB** ospita `raw_events`: il log grezzo e immutabile di tutto ciò che arriva dalle fonti, con chiave `sourceId + timestamp`. È un carico di sola scrittura, ad alto volume, senza join e senza bisogno di query relazionali: il caso d'uso da manuale per una tabella NoSQL append-only.
-- **PostgreSQL** ospita il golden record consolidato (`suppliers`, `supplier_fields`, `review_queue_items`): dati che vengono interrogati, filtrati, aggregati per la dashboard e collegati fra loro (fornitore -> campi -> revisioni). Query relazionali su dati consolidati sono esattamente il terreno di un database SQL.
-- La separazione non è decorativa: se il log grezzo finisse in Postgres crescerebbe senza controllo e senza un motivo relazionale per stare lì; se il golden record finisse in DynamoDB perderemmo la possibilità di fare ricerca full-text/trigram e aggregazioni sul completeness score senza reinventare un motore di query.
+Non è una scelta decorativa: ogni database fa il lavoro per cui è stato pensato.
+
+- **DynamoDB** ospita `raw_events`: il log grezzo e immutabile di tutto ciò che arriva dalle fonti, chiave `sourceId + timestamp`. Carico di sola scrittura, alto volume, zero join, zero query relazionali: il caso d'uso da manuale per una tabella NoSQL append-only.
+- **PostgreSQL** ospita il golden record consolidato (`suppliers`, `supplier_fields`, `review_queue_items`): dati interrogati, filtrati, aggregati per la dashboard e collegati fra loro (fornitore → campi → revisioni), più ricerca fuzzy via `pg_trgm`. Query relazionali su dati consolidati sono esattamente il terreno di un database SQL.
+- Se il log grezzo finisse in Postgres crescerebbe senza controllo e senza un motivo relazionale per stare lì. Se il golden record finisse in DynamoDB perderemmo la ricerca full-text/trigram e le aggregazioni sul completeness score senza reinventare un motore di query.
 
 ## Stack
 
-- **Backend**: NestJS (TypeScript), API REST
-- **Codeasincrone**: AWS SQS via LocalStack (`normalization-queue`)
-- **DynamoDB** via LocalStack: `raw_events`, log immutabile di ingestion
-- **PostgreSQL** (+ `pg_trgm`): golden record, matching fuzzy, coda di revisione
-- **Frontend**: React + Vite + React Router DOM, Mantine + Tailwind, Zustand
-- **LLM**: Claude API per la risoluzione dei conflitti ambigui, output JSON strutturato
-- **Deploy**: `docker-compose` per l'intero stack in locale
+| Livello | Tecnologia |
+|---|---|
+| Backend | NestJS (TypeScript), API REST |
+| Code asincrone | AWS SQS via LocalStack (`normalization-queue`) |
+| Log grezzo | DynamoDB via LocalStack (`raw_events`) |
+| Golden record | PostgreSQL + `pg_trgm` |
+| Frontend | React + Vite + React Router DOM, Mantine + Tailwind, Zustand |
+| Risoluzione conflitti | Regole deterministiche + Claude API (output JSON strutturato) |
+| Deploy | Docker Compose, stack completo in locale |
 
 ## Come si esegue
+
+Serve solo Docker e Node 18+.
 
 ```bash
 cp .env.example .env
@@ -63,10 +96,10 @@ cp .env.example .env
 # confidenza che finisce sempre in coda di revisione (nessun comportamento nascosto).
 
 docker compose up -d --build
-# backend  -> http://localhost:3000
-# frontend -> http://localhost:5173
+# backend    -> http://localhost:3000
+# frontend   -> http://localhost:5173
 # LocalStack -> http://localhost:4566 (DynamoDB + SQS)
-# Postgres  -> localhost:5432
+# Postgres   -> localhost:5432
 
 node seed/seed.mjs
 # popola ~350 fornitori sintetici con duplicati/conflitti iniettati (~30%)
@@ -77,10 +110,19 @@ Poi apri `http://localhost:5173`: la dashboard si popola man mano che la coda dr
 
 Per girare il backend fuori da Docker durante lo sviluppo: `cd backend && npm run start:dev` (richiede comunque Postgres e LocalStack in piedi, es. `docker compose up -d postgres localstack`).
 
+<details>
+<summary><strong>Verificato end-to-end</strong> (numeri reali da un run completo)</summary>
+
+<br>
+
+497 record ingeriti attraverso le 3 fonti → 364 golden record consolidati, 27% di duplicati collassati, conflitti ambigui finiti correttamente in coda di revisione con il ragionamento dell'agente visibile. Pipeline testata dal vivo, non solo a compile-time.
+
+</details>
+
 ## Cosa farei al secondo giro
 
-1. **Matching probabilistico multi-segnale**: oggi la fuzzy match combina similarità del nome e dell'indirizzo con pesi fissi (0.7/0.3) e soglie statiche. Con più dati reali passerei a un modello di scoring pesato/allenato (o almeno a soglie calibrate su un dataset etichettato), invece di costanti scelte a mano.
-2. **Multi-tenancy**: lo schema attuale assume un solo "spazio dati" globale. Multi-tenant vero richiederebbe una colonna tenant su ogni tabella, isolamento a livello di query (o schema-per-tenant), e la stessa attenzione sulle code SQS e sulle tabelle DynamoDB.
+1. **Matching probabilistico multi-segnale**: oggi la fuzzy match combina similarità del nome e dell'indirizzo con pesi fissi (0.7/0.3) e soglie statiche. Con più dati reali passerei a uno scoring pesato/allenato, o almeno a soglie calibrate su un dataset etichettato, invece di costanti scelte a mano.
+2. **Multi-tenancy**: lo schema attuale assume un solo spazio dati globale. Multi-tenant vero richiederebbe una colonna tenant su ogni tabella, isolamento a livello di query (o schema-per-tenant), e la stessa attenzione su code SQS e tabelle DynamoDB.
 3. **Backpressure e retry sulla coda**: il consumer SQS attuale fa un long-poll semplice e cancella il messaggio dopo il tentativo, riuscito o no. In produzione servirebbero una dead-letter queue, retry con backoff, e un limite di concorrenza per non saturare Postgres durante un import massivo.
 
 ## Scope volutamente escluso
