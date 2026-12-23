@@ -14,6 +14,8 @@
 
 ---
 
+> **Stato:** dimostrazione con dati inventati e tre fonti simulate. Il modello (Claude) viene chiamato solo se si imposta una chiave, e solo per i campi ambigui: indirizzo, PEC, ATECO, ragione sociale. P.IVA e numero dipendenti seguono regole fisse. La confidenza la dichiara il modello stesso: non è stata misurata. **I test automatici sono ancora da scrivere** (c'è solo quello di esempio di NestJS).
+
 ## Il problema
 
 Un'azienda che prova ad automatizzare qualsiasi processo sui propri fornitori eredita, prima ancora del problema di automazione, un problema di dati. Lo stesso fornitore arriva da un export ERP, da un data provider esterno e da una raccolta manuale, ciascuno con la propria versione della verità: P.IVA uguale ma indirizzi diversi, numero dipendenti che non torna, ragione sociale scritta in tre modi.
